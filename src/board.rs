@@ -2,7 +2,7 @@
 //! Squares run a1 = 0 to h8 = 63. White is 0, Black is 1.
 
 use crate::attacks::{self, Rng};
-use crate::eval;
+use crate::nnue::Accumulator;
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -138,10 +138,8 @@ pub struct Board {
     pub halfmove: u32,
     fullmove: u32,
     pub hash: u64,
-    /// Evaluation terms kept up to date by `put` and `remove`, White minus Black.
-    pub mg: i32,
-    pub eg: i32,
-    pub phase: i32,
+    /// The network's hidden layer for this position.
+    pub accumulator: Accumulator,
 }
 
 impl Board {
@@ -156,9 +154,7 @@ impl Board {
             halfmove: 0,
             fullmove: 1,
             hash: 0,
-            mg: 0,
-            eg: 0,
-            phase: 0,
+            accumulator: Accumulator::empty(),
         }
     }
 
@@ -190,6 +186,7 @@ impl Board {
                     }
                     let color = if c.is_ascii_uppercase() { WHITE } else { BLACK };
                     b.put(color, piece, (7 - i) * 8 + file);
+                    b.accumulator.add(color, piece, (7 - i) * 8 + file);
                     file += 1;
                 }
             }
@@ -243,10 +240,6 @@ impl Board {
         self.colors[color] |= 1 << sq;
         self.mailbox[sq] = piece as u8;
         self.hash ^= ZOBRIST.piece[color][piece][sq];
-        let (mg, eg) = eval::piece_square(color, piece, sq);
-        self.mg += mg;
-        self.eg += eg;
-        self.phase += eval::PHASE[piece];
     }
 
     #[inline]
@@ -255,10 +248,6 @@ impl Board {
         self.colors[color] ^= 1 << sq;
         self.mailbox[sq] = NONE;
         self.hash ^= ZOBRIST.piece[color][piece][sq];
-        let (mg, eg) = eval::piece_square(color, piece, sq);
-        self.mg -= mg;
-        self.eg -= eg;
-        self.phase -= eval::PHASE[piece];
     }
 
     /// Records an en passant square if the side to move has a pawn beside it.
@@ -346,6 +335,24 @@ impl Board {
         }
         if b.attacked(b.king(us), them) {
             return None;
+        }
+
+        // Only now that the move is known to be legal, as this is the costly part.
+        let acc = &mut b.accumulator;
+        acc.sub(us, piece, from);
+        acc.add(us, m.promotion().unwrap_or(piece), to);
+        match flag {
+            EN_PASSANT => acc.sub(them, PAWN, to ^ 8),
+            CASTLE_K => {
+                acc.sub(us, ROOK, to + 1);
+                acc.add(us, ROOK, to - 1);
+            }
+            CASTLE_Q => {
+                acc.sub(us, ROOK, to - 2);
+                acc.add(us, ROOK, to + 1);
+            }
+            _ if m.is_capture() => acc.sub(them, self.mailbox[to] as usize, to),
+            _ => {}
         }
 
         b.hash ^= ZOBRIST.castling[b.castling as usize];

@@ -37,7 +37,7 @@ fn promotions() {
 fn incremental_state_matches_a_fresh_board() {
     fn walk(b: &Board, depth: u32) {
         let fresh = Board::from_fen(&b.to_string()).unwrap();
-        assert_eq!((b.hash, b.mg, b.eg, b.phase), (fresh.hash, fresh.mg, fresh.eg, fresh.phase));
+        assert_eq!((b.hash, b.accumulator), (fresh.hash, fresh.accumulator));
         assert_eq!(b.to_string(), fresh.to_string());
         if depth > 0 {
             b.legal_moves().iter().for_each(|&m| walk(&b.make(m).unwrap(), depth - 1));
