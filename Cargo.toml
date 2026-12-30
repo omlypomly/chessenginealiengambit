@@ -1,0 +1,10 @@
+[package]
+name = "alien"
+version = "0.1.0"
+edition = "2021"
+description = "A UCI chess engine built to play the Alien Gambit"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
