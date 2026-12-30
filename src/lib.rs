@@ -1,7 +1,10 @@
 pub mod attacks;
 pub mod board;
+pub mod datagen;
 pub mod eval;
 pub mod movegen;
+pub mod nnue;
 pub mod search;
+pub mod train;
 pub mod tt;
 pub mod uci;

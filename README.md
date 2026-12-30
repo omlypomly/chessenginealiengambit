@@ -25,6 +25,17 @@ tools/match.py --opponent stockfish --elo 2500 --games 60
 tools/match.py --alien-gambit       # self-play from the accepted gambit, White's score
 ```
 
+## Train the network
+
+```sh
+target/release/alien datagen /tmp/games 1200 4 1            # output prefix, seconds, threads, seed
+target/release/alien train data/alien.nnue 24 4 /tmp/games.*.bin   # output, epochs, threads, samples
+cargo build --release                                       # compiles the new network in
+```
+
+Use a new seed for every `datagen` run. Two games in five start from `data/alien_positions.txt`.
+Always check a new network with `tools/match.py --opponent <old binary>` before keeping it.
+
 ## Layout
 
 | File | Purpose |
@@ -32,6 +43,10 @@ tools/match.py --alien-gambit       # self-play from the accepted gambit, White'
 | `src/attacks.rs` | Attack tables and magic bitboards |
 | `src/board.rs` | Position, FEN, making moves |
 | `src/movegen.rs` | Move generation, exchange evaluation |
-| `src/eval.rs` | Evaluation: PeSTO piece-square tables, to be replaced by a small neural network |
+| `src/nnue.rs`, `src/eval.rs` | Neural network evaluation (768 inputs, 128 hidden units per side) |
+| `src/datagen.rs` | Self-play games that produce training positions |
+| `src/train.rs` | Network trainer, runs on the CPU |
+| `data/alien.nnue` | The trained network, compiled into the engine |
+| `data/alien_positions.txt` | Positions from real Alien Gambit games, used to start self-play |
 | `src/search.rs`, `src/tt.rs` | Alpha-beta search and transposition table |
 | `src/uci.rs` | UCI protocol and time management |

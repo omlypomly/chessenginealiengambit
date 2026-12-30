@@ -19,6 +19,8 @@ const HISTORY_MAX: i32 = 16_384;
 pub struct Limits {
     pub depth: Option<i32>,
     pub nodes: Option<u64>,
+    /// Do not start another iteration after this many nodes.
+    pub soft_nodes: Option<u64>,
     /// Do not start another iteration after this long.
     pub soft: Option<Duration>,
     /// Abandon the current iteration after this long.
@@ -123,7 +125,9 @@ impl Searcher {
             if self.verbose {
                 self.report(depth, score);
             }
-            if self.limits.soft.is_some_and(|t| self.started.elapsed() >= t) {
+            if self.limits.soft.is_some_and(|t| self.started.elapsed() >= t)
+                || self.limits.soft_nodes.is_some_and(|n| self.nodes >= n)
+            {
                 break;
             }
         }
