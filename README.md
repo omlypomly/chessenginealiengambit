@@ -4,7 +4,8 @@ A UCI chess engine, written in Rust from scratch, built to play the Alien Gambit
 
 `1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Nf6 5.Ng5 h6 6.Nxf7`
 
-It has no opening book yet, so it does not steer for the gambit by itself.
+As White it opens 1.e4 and plays the gambit whenever Black allows it, using a built-in book. Black can avoid it,
+and objectively it favors Black, so set `OwnBook` to false for the strongest play.
 
 ## Build and run
 
@@ -13,7 +14,7 @@ cargo build --release
 ```
 
 Add `target/release/alien` as a UCI engine in any chess app, such as Cute Chess, En Croissant or Arena.
-Options: `Hash` (MB) and `Move Overhead` (ms kept back on every move).
+Options: `Hash` (MB), `Move Overhead` (ms kept back on every move) and `OwnBook` (on by default).
 
 ## Test
 
@@ -48,5 +49,6 @@ Always check a new network with `tools/match.py --opponent <old binary>` before 
 | `src/train.rs` | Network trainer, runs on the CPU |
 | `data/alien.nnue` | The trained network, compiled into the engine |
 | `data/alien_positions.txt` | Positions from real Alien Gambit games, used to start self-play |
+| `src/book.rs`, `data/book.txt` | Alien Gambit opening book, made by `tools/make_book.py` |
 | `src/search.rs`, `src/tt.rs` | Alpha-beta search and transposition table |
 | `src/uci.rs` | UCI protocol and time management |

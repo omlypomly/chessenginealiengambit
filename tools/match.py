@@ -39,11 +39,13 @@ def play(args, n):
     board = chess.Board()
     for san in line.split():
         board.push_san(san)
-    ours = chess.WHITE if n % 2 == 0 or (args.alien_gambit and not args.opponent) else chess.BLACK
+    ours = chess.WHITE if n % 2 == 0 or args.white or (args.alien_gambit and not args.opponent) else chess.BLACK
     engines = [chess.engine.SimpleEngine.popen_uci(c) for c in (args.engine, args.opponent or args.engine)]
     try:
         for e in engines:
             e.configure({"Hash": 16})
+            if "OwnBook" in e.options:
+                e.configure({"OwnBook": e is engines[0] and args.book})
         if args.elo:
             engines[1].configure({"UCI_LimitStrength": True, "UCI_Elo": args.elo})
         clock = {chess.WHITE: args.time, chess.BLACK: args.time}
@@ -89,6 +91,8 @@ def main():
     p.add_argument("--inc", type=float, default=0.01, help="seconds added per move")
     p.add_argument("--jobs", type=int, default=4, help="games at once; at most one per CPU core")
     p.add_argument("--alien-gambit", action="store_true", help="start from the accepted gambit")
+    p.add_argument("--book", action="store_true", help="let Alien use its opening book")
+    p.add_argument("--white", action="store_true", help="Alien plays White in every game")
     p.add_argument("--pgn", help="write the games here")
     args = p.parse_args()
 

@@ -85,6 +85,7 @@ struct Engine {
     past: Vec<u64>,
     searcher: Searcher,
     overhead: u64,
+    own_book: bool,
 }
 
 impl Engine {
@@ -94,6 +95,7 @@ impl Engine {
             past: Vec::new(),
             searcher: Searcher::new(DEFAULT_HASH),
             overhead: DEFAULT_OVERHEAD,
+            own_book: true,
         }
     }
 
@@ -109,6 +111,7 @@ impl Engine {
                 say(&format!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD} min 0 max 5000"
                 ));
+                say("option name OwnBook type check default true");
                 say("uciok");
             }
             "isready" => say("readyok"),
@@ -136,6 +139,10 @@ impl Engine {
         else {
             return;
         };
+        if name.trim().eq_ignore_ascii_case("ownbook") {
+            self.own_book = value.trim().eq_ignore_ascii_case("true");
+            return;
+        }
         let Ok(value) = value.trim().parse::<usize>() else { return };
         match name.trim().to_ascii_lowercase().as_str() {
             "hash" => self.searcher.tt = crate::tt::Table::new(value.clamp(1, MAX_HASH)),
@@ -169,6 +176,13 @@ impl Engine {
 
     fn go(&mut self, args: &str, stop: Arc<AtomicBool>, received: Instant) -> Move {
         let words: Vec<&str> = args.split_whitespace().collect();
+        // `go infinite` asks for analysis, not for a move to play.
+        if self.own_book && !words.contains(&"infinite") {
+            if let Some(m) = crate::book::lookup(&self.board) {
+                say(&format!("info string book move {m}"));
+                return m;
+            }
+        }
         let value = |name: &str| -> Option<i64> {
             let i = words.iter().position(|w| *w == name)?;
             words.get(i + 1)?.parse().ok()
