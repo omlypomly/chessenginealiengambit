@@ -14,7 +14,7 @@ cargo build --release
 ```
 
 Add `target/release/alien` as a UCI engine in any chess app, such as Cute Chess, En Croissant or Arena.
-Options: `Hash` (MB), `Move Overhead` (ms kept back on every move) and `OwnBook` (on by default).
+Options: `Hash` (MB), `Threads` (1 by default; set it to your number of CPU cores), `Move Overhead` (ms kept back on every move) and `OwnBook` (on by default).
 
 ## Test
 
@@ -34,7 +34,7 @@ target/release/alien train data/alien.nnue 24 4 /tmp/games.*.bin   # output, epo
 cargo build --release                                       # compiles the new network in
 ```
 
-Use a new seed for every `datagen` run. Two games in five start from `data/alien_positions.txt`.
+Use a new seed for every `datagen` run. Half the games start from the gambit: `data/alien_positions.txt` and the opening book.
 Always check a new network with `tools/match.py --opponent <old binary>` before keeping it.
 
 ## Layout

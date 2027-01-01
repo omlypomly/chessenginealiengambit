@@ -3,7 +3,7 @@
 use crate::board::*;
 use crate::eval::evaluate;
 use crate::tt::{Bound, Table};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -46,13 +46,15 @@ static REDUCTIONS: LazyLock<[[i32; 64]; 64]> = LazyLock::new(|| {
 });
 
 pub struct Searcher {
-    pub tt: Table,
+    tt: Arc<Table>,
     /// Print UCI `info` lines while searching.
     pub verbose: bool,
     stop: Arc<AtomicBool>,
     limits: Limits,
     started: Instant,
     nodes: u64,
+    /// Nodes of all threads, added in batches.
+    total: Arc<AtomicU64>,
     stopped: bool,
     completed: i32,
     seldepth: usize,
@@ -64,15 +66,63 @@ pub struct Searcher {
     pv_len: [usize; MAX_PLY + 1],
 }
 
+/// Several searchers on the same position. They share what they learn through the
+/// transposition table, and the first one's answer counts.
+pub struct Team(Vec<Searcher>);
+
+impl Team {
+    pub fn new(hash_mb: usize, threads: usize) -> Self {
+        let first = Searcher::new(hash_mb);
+        let mut all = vec![first];
+        for _ in 1..threads {
+            let mut helper = Searcher::sharing(all[0].tt.clone());
+            helper.total = all[0].total.clone();
+            helper.verbose = false;
+            all.push(helper);
+        }
+        Team(all)
+    }
+
+    pub fn new_game(&mut self) {
+        self.0[0].tt.clear();
+        self.0.iter_mut().for_each(Searcher::forget);
+    }
+
+    pub fn search(
+        &mut self,
+        board: &Board,
+        past: &[u64],
+        limits: Limits,
+        stop: Arc<AtomicBool>,
+    ) -> SearchResult {
+        let (first, helpers) = self.0.split_first_mut().unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        std::thread::scope(|s| {
+            for helper in helpers {
+                let done = done.clone();
+                s.spawn(move || helper.iterate(board, past, Limits::default(), done));
+            }
+            let result = first.search(board, past, limits, stop);
+            done.store(true, Ordering::Relaxed);
+            result
+        })
+    }
+}
+
 impl Searcher {
     pub fn new(hash_mb: usize) -> Self {
+        Self::sharing(Arc::new(Table::new(hash_mb)))
+    }
+
+    fn sharing(tt: Arc<Table>) -> Self {
         Searcher {
-            tt: Table::new(hash_mb),
+            tt,
             verbose: true,
             stop: Arc::default(),
             limits: Limits::default(),
             started: Instant::now(),
             nodes: 0,
+            total: Arc::default(),
             stopped: false,
             completed: 0,
             seldepth: 0,
@@ -86,11 +136,27 @@ impl Searcher {
 
     pub fn new_game(&mut self) {
         self.tt.clear();
+        self.forget();
+    }
+
+    fn forget(&mut self) {
         *self.history = [[[0; 64]; 64]; 2];
     }
 
     /// Finds the best move. `past` holds the hashes of earlier positions in the game.
     pub fn search(
+        &mut self,
+        board: &Board,
+        past: &[u64],
+        limits: Limits,
+        stop: Arc<AtomicBool>,
+    ) -> SearchResult {
+        self.total.store(0, Ordering::Relaxed);
+        self.tt.new_search();
+        self.iterate(board, past, limits, stop)
+    }
+
+    fn iterate(
         &mut self,
         board: &Board,
         past: &[u64],
@@ -105,7 +171,6 @@ impl Searcher {
         self.killers = [[Move::NULL; 2]; MAX_PLY + 1];
         self.path = past.to_vec();
         self.path.push(board.hash);
-        self.tt.new_search();
         let max_depth = limits.depth.unwrap_or(MAX_PLY as i32 - 1).clamp(1, MAX_PLY as i32 - 1);
         self.limits = limits;
 
@@ -161,6 +226,7 @@ impl Searcher {
 
     fn report(&self, depth: i32, score: i32) {
         let elapsed = self.started.elapsed();
+        let nodes = self.total.load(Ordering::Relaxed) + self.nodes % 1024;
         let score = if score.abs() > MATE_BOUND {
             let moves = (MATE - score.abs() + 1) / 2;
             format!("mate {}", if score > 0 { moves } else { -moves })
@@ -172,8 +238,8 @@ impl Searcher {
         crate::uci::say(&format!(
             "info depth {depth} seldepth {} score {score} nodes {} nps {} hashfull {} time {} pv {}",
             self.seldepth,
-            self.nodes,
-            (self.nodes as f64 / elapsed.as_secs_f64().max(1e-6)) as u64,
+            nodes,
+            (nodes as f64 / elapsed.as_secs_f64().max(1e-6)) as u64,
             self.tt.permille(),
             elapsed.as_millis(),
             pv.join(" ")
@@ -189,9 +255,12 @@ impl Searcher {
         if self.limits.nodes.is_some_and(|n| self.nodes >= n) {
             self.stopped = true;
         }
-        if self.nodes % 1024 == 0
-            && (self.stop.load(Ordering::Relaxed)
-                || self.limits.hard.is_some_and(|t| self.started.elapsed() >= t))
+        if self.nodes % 1024 != 0 {
+            return self.stopped;
+        }
+        self.total.fetch_add(1024, Ordering::Relaxed);
+        if self.stop.load(Ordering::Relaxed)
+            || self.limits.hard.is_some_and(|t| self.started.elapsed() >= t)
         {
             self.stopped = true;
         }
