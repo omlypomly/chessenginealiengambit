@@ -2,11 +2,13 @@
 //! `tools/make_book.py` writes the lines. Black has no book.
 
 use crate::board::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+const TEXT: &str = include_str!("../data/book.txt");
+
 static BOOK: LazyLock<HashMap<u64, Move>> =
-    LazyLock::new(|| parse(include_str!("../data/book.txt")).expect("bad opening book"));
+    LazyLock::new(|| parse(TEXT).expect("bad opening book"));
 
 /// Maps every position with White to move onto the move the lines play there.
 fn parse(text: &str) -> Result<HashMap<u64, Move>, String> {
@@ -22,6 +24,23 @@ fn parse(text: &str) -> Result<HashMap<u64, Move>, String> {
         }
     }
     Ok(book)
+}
+
+/// Every position in the book's lines from 6.Nxf7 on, without repeats.
+pub fn gambit_positions() -> Vec<Board> {
+    const PLIES_BEFORE: usize = 11;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for line in TEXT.lines().filter(|l| !l.starts_with('#')) {
+        let mut board = Board::start();
+        for (ply, word) in line.split_whitespace().enumerate() {
+            board = board.make(board.parse_move(word).expect("bad opening book")).unwrap();
+            if ply + 1 >= PLIES_BEFORE && seen.insert(board.hash) {
+                out.push(board.clone());
+            }
+        }
+    }
+    out
 }
 
 pub fn lookup(board: &Board) -> Option<Move> {

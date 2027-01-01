@@ -1,7 +1,8 @@
 //! Self-play games that produce training positions for the network.
 //!
-//! Two games in five start from positions in real Alien Gambit games, the rest from
-//! random openings, so the network learns the gambit without forgetting ordinary chess.
+//! Half the games start from the Alien Gambit, in positions from real games or from the
+//! opening book. The rest start from random openings, so the network also learns
+//! ordinary chess.
 
 use crate::attacks::Rng;
 use crate::board::*;
@@ -76,7 +77,7 @@ impl Sample {
 
 fn opening(alien: &[Board], rng: &mut Rng) -> Option<Board> {
     let below = |rng: &mut Rng, n: usize| (rng.next() >> 33) as usize % n;
-    let (mut board, plies) = if below(rng, 5) < 2 {
+    let (mut board, plies) = if below(rng, 2) == 0 {
         (alien[below(rng, alien.len())].clone(), 1 + below(rng, 3))
     } else {
         (Board::start(), 7 + below(rng, 3))
@@ -136,8 +137,9 @@ fn play(searcher: &mut Searcher, mut board: Board) -> Vec<Sample> {
 pub fn run(prefix: &str, seconds: u64, threads: u64, seed: u64) {
     crate::attacks::init();
     let end = Instant::now() + Duration::from_secs(seconds);
-    let alien: Vec<Board> =
+    let mut alien: Vec<Board> =
         ALIEN_POSITIONS.lines().map(|l| Board::from_fen(l).expect("bad position list")).collect();
+    alien.extend(crate::book::gambit_positions());
     let totals: Vec<(u64, u64)> = std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads)
             .map(|t| {

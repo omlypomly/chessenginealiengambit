@@ -1,7 +1,7 @@
 //! The UCI protocol. One thread reads commands, another searches.
 
 use crate::board::*;
-use crate::search::{Limits, Searcher};
+use crate::search::{Limits, Searcher, Team};
 use std::io::{BufRead, Write};
 use std::str::SplitWhitespace;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_HASH: usize = 64;
 const MAX_HASH: usize = 4096;
+const MAX_THREADS: usize = 256;
 const DEFAULT_OVERHEAD: u64 = 30;
 
 enum Job {
@@ -83,7 +84,9 @@ pub fn run() {
 struct Engine {
     board: Board,
     past: Vec<u64>,
-    searcher: Searcher,
+    team: Team,
+    hash: usize,
+    threads: usize,
     overhead: u64,
     own_book: bool,
 }
@@ -93,7 +96,9 @@ impl Engine {
         Engine {
             board: Board::start(),
             past: Vec::new(),
-            searcher: Searcher::new(DEFAULT_HASH),
+            team: Team::new(DEFAULT_HASH, 1),
+            hash: DEFAULT_HASH,
+            threads: 1,
             overhead: DEFAULT_OVERHEAD,
             own_book: true,
         }
@@ -111,11 +116,12 @@ impl Engine {
                 say(&format!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD} min 0 max 5000"
                 ));
+                say(&format!("option name Threads type spin default 1 min 1 max {MAX_THREADS}"));
                 say("option name OwnBook type check default true");
                 say("uciok");
             }
             "isready" => say("readyok"),
-            "ucinewgame" => self.searcher.new_game(),
+            "ucinewgame" => self.team.new_game(),
             "setoption" => self.set_option(line),
             "position" => {
                 if let Err(e) = self.position(words) {
@@ -145,7 +151,14 @@ impl Engine {
         }
         let Ok(value) = value.trim().parse::<usize>() else { return };
         match name.trim().to_ascii_lowercase().as_str() {
-            "hash" => self.searcher.tt = crate::tt::Table::new(value.clamp(1, MAX_HASH)),
+            "hash" => {
+                self.hash = value.clamp(1, MAX_HASH);
+                self.team = Team::new(self.hash, self.threads);
+            }
+            "threads" => {
+                self.threads = value.clamp(1, MAX_THREADS);
+                self.team = Team::new(self.hash, self.threads);
+            }
             "move overhead" => self.overhead = value.min(5000) as u64,
             _ => {}
         }
@@ -207,7 +220,7 @@ impl Engine {
         }
         let waited = received.elapsed();
         limits.hard = limits.hard.map(|t| t.saturating_sub(waited));
-        let result = self.searcher.search(&self.board, &self.past, limits, stop.clone());
+        let result = self.team.search(&self.board, &self.past, limits, stop.clone());
         // UCI forbids answering `go infinite` before `stop`.
         while words.contains(&"infinite") && !stop.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(5));
